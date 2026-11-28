@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>L.O.K.I. — Personal Assistant</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#02070d">
+<meta name="description" content="LOKI — a personal JARVIS-style assistant screen for Lokesh.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LOKI">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#02070d; --cy:#19e3ff; --cy2:#7df3ff; --dim:rgba(25,227,255,.55); --faint:rgba(25,227,255,.18);
+  --warn:#ffb020; --bad:#ff4d6d; --ok:#3dffb0;
+  --f-hud:'Orbitron','Rajdhani',ui-monospace,Menlo,Consolas,monospace;
+  --f-txt:'Rajdhani','Orbitron',ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--cy2);font-family:var(--f-txt);font-size:17px;line-height:1.3}
+body{min-height:100vh;min-height:100dvh;overflow-x:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+/* background grid + vignette */
+body::before{content:"";position:fixed;inset:0;z-index:-2;
+  background:
+   radial-gradient(ellipse at 50% 28%,rgba(25,227,255,.16),transparent 60%),
+   linear-gradient(rgba(25,227,255,.07) 1px,transparent 1px) 0 0/44px 44px,
+   linear-gradient(90deg,rgba(25,227,255,.07) 1px,transparent 1px) 0 0/44px 44px,
+   var(--bg);}
+/* scan lines + moving beam */
+.scan{position:fixed;inset:0;z-index:50;pointer-events:none;
+  background:repeating-linear-gradient(to bottom,rgba(0,0,0,0) 0,rgba(0,0,0,0) 2px,rgba(0,20,30,.28) 3px,rgba(0,0,0,0) 4px);mix-blend-mode:multiply}
+.scan::after{content:"";position:absolute;left:0;right:0;height:18vh;top:-18vh;
+  background:linear-gradient(to bottom,transparent,rgba(25,227,255,.07),transparent);animation:beam 7s linear infinite}
+@keyframes beam{to{transform:translateY(130vh)}}
+button{font-family:var(--f-hud);color:var(--cy2);background:rgba(25,227,255,.06);border:1px solid var(--dim);border-radius:4px;cursor:pointer;touch-action:manipulation}
+button:active{background:rgba(25,227,255,.25)}
+a{color:var(--cy2)}
+:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+
+/* ---------- layout (mobile first) ---------- */
+#app{max-width:680px;margin:0 auto;padding:8px 12px 28px;display:flex;flex-direction:column;gap:10px;opacity:0;transition:opacity .8s}
+body.booted #app{opacity:1}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:var(--f-hud);font-size:11px;letter-spacing:.22em;color:var(--dim);min-height:34px}
+header.top b{color:var(--cy2);font-weight:700}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok);margin-right:6px;animation:blink 2s ease-in-out infinite}
+@keyframes blink{50%{opacity:.35}}
+#installBtn{display:none;font-size:10px;letter-spacing:.12em;padding:8px 10px;min-height:40px;white-space:nowrap}
+#netState,header.top>div:first-child{white-space:nowrap}
+@media(max-width:420px){header.top{letter-spacing:.1em;font-size:10px}}
+#center{display:flex;flex-direction:column;align-items:center;gap:8px}
+#reactorWrap{position:relative;width:min(78vw,40vh,430px);aspect-ratio:1;min-width:230px}
+#reactorWrap::before{content:"";position:absolute;inset:-6%;border-radius:50%;background:radial-gradient(circle,rgba(25,227,255,.30) 0,rgba(25,227,255,.10) 42%,transparent 68%);animation:breathe 4s ease-in-out infinite}
+body.listening #reactorWrap::before,body.speaking #reactorWrap::before{background:radial-gradient(circle,rgba(125,243,255,.50) 0,rgba(25,227,255,.18) 42%,transparent 70%);animation-duration:1.1s}
+@keyframes breathe{50%{transform:scale(1.07);opacity:.75}}
+#reactor{position:absolute;inset:0;width:100%;height:100%;transform:scale(.6);opacity:0;transition:transform 1.4s cubic-bezier(.2,.9,.2,1),opacity 1.2s}
+body.booted #reactor{transform:none;opacity:1}
+#reactor .g{transform-box:view-box;transform-origin:50% 50%;will-change:transform}
+.cw1{animation:spin 90s linear infinite}.ccw1{animation:spin 55s linear infinite reverse}
+.cw2{animation:spin 32s linear infinite}.ccw2{animation:spin 20s linear infinite reverse}
+.cw3{animation:spin 11s linear infinite}.ccw3{animation:spin 7s linear infinite reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+#reactor .core{transform-box:view-box;transform-origin:50% 50%;animation:pulse 3s ease-in-out infinite}
+body.listening #reactor .core,body.speaking #reactor .core{animation-duration:.8s}
+@keyframes pulse{50%{transform:scale(1.06);opacity:.8}}
+#reactor text{font-family:var(--f-hud);fill:#d8fbff;text-anchor:middle}
+#coreName{font-size:36px;font-weight:900;letter-spacing:.06em;filter:none;paint-order:stroke;stroke:rgba(25,227,255,.55);stroke-width:1.5px}
+#coreState{font-size:12px;letter-spacing:.35em;fill:var(--cy)!important}
+
+/* voice dock */
+#dock{width:100%;display:flex;flex-direction:column;align-items:center;gap:8px}
+#wave{width:100%;height:56px;display:block}
+#micRow{display:flex;align-items:center;justify-content:center;gap:16px;width:100%}
+#mic{width:92px;height:92px;border-radius:50%;border:2px solid var(--cy);background:radial-gradient(circle,rgba(25,227,255,.28),rgba(25,227,255,.05));display:grid;place-items:center;position:relative;box-shadow:0 0 22px rgba(25,227,255,.45),inset 0 0 18px rgba(25,227,255,.25)}
+#mic svg{width:40px;height:40px;fill:none;stroke:#d8fbff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#mic::after{content:"";position:absolute;inset:-9px;border-radius:50%;border:1px solid var(--faint)}
+body.listening #mic{background:radial-gradient(circle,rgba(255,77,109,.45),rgba(255,77,109,.08));border-color:var(--bad);box-shadow:0 0 30px rgba(255,77,109,.6)}
+body.listening #mic::after{border-color:var(--bad);animation:ring 1.1s ease-out infinite}
+@keyframes ring{from{transform:scale(1);opacity:.9}to{transform:scale(1.35);opacity:0}}
+#micState{font-family:var(--f-hud);font-size:11px;letter-spacing:.2em;color:var(--dim);text-align:center;min-height:16px}
+#log{width:100%;min-height:74px;max-height:150px;overflow:auto;padding:10px 12px;border:1px solid var(--faint);background:rgba(2,16,24,.7);font-size:17px}
+#log .l{margin:2px 0;word-wrap:anywhere}
+#log .you{color:var(--dim)} #log .you::before{content:"YOU ▸ ";font-family:var(--f-hud);font-size:10px;letter-spacing:.15em}
+#log .loki{color:#e6fdff} #log .loki::before{content:"LOKI ▸ ";font-family:var(--f-hud);font-size:10px;letter-spacing:.15em;color:var(--cy)}
+#log a.lnk{display:inline-block;margin-top:4px;padding:8px 12px;border:1px solid var(--cy);border-radius:4px;text-decoration:none;font-family:var(--f-hud);font-size:11px;letter-spacing:.12em;background:rgba(25,227,255,.1)}
+#cmdForm{display:flex;gap:8px;width:100%}
+#cmd{flex:1;min-width:0;height:48px;font:600 17px var(--f-txt);color:#e6fdff;background:rgba(2,16,24,.8);border:1px solid var(--dim);border-radius:4px;padding:0 12px}
+#cmd::placeholder{color:rgba(125,243,255,.4)}
+#cmdForm button{min-width:76px;height:48px;font-size:12px;letter-spacing:.14em}
+#chips{display:flex;gap:8px;overflow-x:auto;width:100%;padding-bottom:2px;scrollbar-width:none}
+#chips::-webkit-scrollbar{display:none}
+#chips button{flex:0 0 auto;min-height:44px;padding:0 14px;font-size:11px;letter-spacing:.14em}
+
+/* tabs */
+#tabs{display:flex;border-bottom:1px solid var(--faint)}
+#tabs button{flex:1;min-height:50px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;font-family:var(--f-hud);font-size:10px;letter-spacing:.1em;color:var(--dim)}
+#tabs button.on{color:#fff;border-bottom-color:var(--cy);background:linear-gradient(to top,rgba(25,227,255,.18),transparent)}
+.tabhint{font-size:11px;letter-spacing:.18em;color:rgba(25,227,255,.35);text-align:center;font-family:var(--f-hud)}
+
+/* panels with corner brackets */
+.panel{position:relative;padding:16px 16px 14px;background:linear-gradient(160deg,rgba(6,28,40,.72),rgba(2,12,20,.72));border:1px solid rgba(25,227,255,.12)}
+.panel::before{content:"";position:absolute;inset:-1px;pointer-events:none;
+  --c:var(--cy);--l:16px;--t:2px;
+  background:
+   linear-gradient(var(--c),var(--c)) top left/var(--l) var(--t),linear-gradient(var(--c),var(--c)) top left/var(--t) var(--l),
+   linear-gradient(var(--c),var(--c)) top right/var(--l) var(--t),linear-gradient(var(--c),var(--c)) top right/var(--t) var(--l),
+   linear-gradient(var(--c),var(--c)) bottom left/var(--l) var(--t),linear-gradient(var(--c),var(--c)) bottom left/var(--t) var(--l),
+   linear-gradient(var(--c),var(--c)) bottom right/var(--l) var(--t),linear-gradient(var(--c),var(--c)) bottom right/var(--t) var(--l);
+  background-repeat:no-repeat;filter:drop-shadow(0 0 4px var(--cy))}
+.panel h2{margin:0 0 10px;font:700 12px var(--f-hud);letter-spacing:.28em;color:var(--cy);display:flex;justify-content:space-between;align-items:center;gap:8px}
+.panel h2 small{font-size:9px;letter-spacing:.14em;color:var(--dim);font-weight:500}
+.badge{font:700 9px var(--f-hud);letter-spacing:.14em;padding:3px 6px;border:1px solid currentColor;border-radius:3px}
+.badge.live{color:var(--ok)}.badge.sample{color:var(--warn)}.badge.decor{color:var(--warn)}.badge.cached{color:var(--warn)}
+.note{font-size:13px;color:var(--dim);margin-top:8px}
+@media(max-width:959px){
+  .panel{display:none}.panel.active{display:block;animation:slidein .28s ease-out}
+}
+@keyframes slidein{from{opacity:0;transform:translateX(var(--sx,20px))}to{opacity:1;transform:none}}
+
+/* clock */
+#clock{font:900 clamp(34px,11vw,54px) var(--f-hud);letter-spacing:.06em;color:#fff;text-shadow:0 0 14px var(--cy);font-variant-numeric:tabular-nums}
+#clock span{font-size:.4em;color:var(--cy);margin-left:6px;text-shadow:none}
+#date{font-size:19px;color:var(--cy2);margin-top:2px}
+#greet{font:700 17px var(--f-hud);margin-top:12px;letter-spacing:.06em;color:#e6fdff}
+#session{margin-top:8px;font-size:14px}
+
+/* markets */
+.mrow{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0;border-top:1px solid var(--faint)}
+.mrow:first-of-type{border-top:0}
+.mname{font:700 13px var(--f-hud);letter-spacing:.12em}
+.mval{font:700 20px var(--f-hud);text-align:right;font-variant-numeric:tabular-nums}
+.mchg{grid-column:1/3;font-size:15px;display:flex;justify-content:space-between}
+.up{color:var(--ok)}.down{color:var(--bad)}.flat{color:var(--dim)}
+.sampleval .mval{color:rgba(255,176,32,.85)}
+#mktBanner{font-size:14px;margin:0 0 6px}
+#mktBanner.s{color:var(--warn)}
+#mktRefresh{min-height:44px;padding:0 14px;font-size:11px;letter-spacing:.14em;margin-top:6px}
+.disc{margin-top:10px;padding:8px 10px;border:1px dashed var(--warn);color:var(--warn);font-size:14px}
+
+/* links */
+.lbtn{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:60px;padding:10px 14px;margin-bottom:10px;border:1px solid var(--dim);border-radius:4px;text-decoration:none;background:rgba(25,227,255,.06)}
+.lbtn:active{background:rgba(25,227,255,.25)}
+.lbtn b{font:700 14px var(--f-hud);letter-spacing:.08em;display:block}
+.lbtn span{font-size:14px;color:var(--dim)}
+.lbtn i{font-style:normal;font-size:22px;color:var(--cy)}
+
+/* tasks */
+#taskForm{display:flex;gap:8px;margin-bottom:8px}
+#taskIn{flex:1;min-width:0;height:48px;font:600 17px var(--f-txt);color:#e6fdff;background:rgba(2,16,24,.8);border:1px solid var(--dim);border-radius:4px;padding:0 12px}
+#taskForm button{width:64px;height:48px;font-size:22px}
+#tasks{list-style:none;margin:0;padding:0}
+#tasks li{display:flex;align-items:center;gap:8px;min-height:50px;border-top:1px solid var(--faint);font-size:18px}
+#tasks li span{flex:1;word-wrap:anywhere}
+#tasks li.done span{text-decoration:line-through;color:var(--dim)}
+#tasks li button{width:46px;height:46px;font-size:18px;flex:none}
+#tasks li .t{border-radius:50%}
+#tasks li.done .t{background:rgba(61,255,176,.2);border-color:var(--ok)}
+.empty{color:var(--dim);padding:10px 0}
+
+/* system */
+.meter{margin:9px 0}
+.meter .lab{display:flex;justify-content:space-between;font:500 11px var(--f-hud);letter-spacing:.14em;color:var(--dim);margin-bottom:4px}
+.bar{height:8px;background:var(--faint);position:relative;overflow:hidden}
+.bar i{position:absolute;left:0;top:0;bottom:0;width:50%;background:linear-gradient(90deg,rgba(25,227,255,.3),var(--cy));transition:width 1.2s ease}
+.bar.bat i{background:linear-gradient(90deg,rgba(61,255,176,.3),var(--ok))}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:50px;border-top:1px solid var(--faint);font-size:16px}
+.sw button{min-width:70px;min-height:40px;font-size:11px;letter-spacing:.14em}
+.sw button.on{background:rgba(61,255,176,.2);border-color:var(--ok);color:var(--ok)}
+.sub{font-size:13px;color:var(--dim)}
+
+/* boot */
+#boot{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;transition:opacity .9s}
+#boot.hide{opacity:0;pointer-events:none}
+#bootLogo{font:900 clamp(40px,14vw,72px) var(--f-hud);letter-spacing:.12em;color:#fff;text-shadow:0 0 22px var(--cy),0 0 60px var(--cy)}
+#bootBtn{min-height:64px;padding:0 28px;font-size:14px;letter-spacing:.24em;border-width:2px;border-color:var(--cy);box-shadow:0 0 22px rgba(25,227,255,.5);animation:blink 1.6s ease-in-out infinite}
+#bootLines{font:500 13px var(--f-hud);letter-spacing:.12em;color:var(--dim);min-height:150px;width:min(92vw,420px)}
+#bootLines div{opacity:0;animation:fadeup .3s forwards}
+@keyframes fadeup{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#bootBar{width:min(92vw,420px);height:4px;background:var(--faint);display:none}
+#bootBar i{display:block;height:100%;width:0;background:var(--cy);box-shadow:0 0 10px var(--cy);transition:width 2.4s linear}
+#bootSub{font-size:14px;color:var(--dim);text-align:center;max-width:340px}
+
+/* ---------- laptop / wide ---------- */
+@media(min-width:960px){
+  #app{max-width:1500px;padding:14px 22px 22px;display:grid;grid-template-columns:minmax(280px,1fr) minmax(400px,560px) minmax(280px,1fr);grid-template-areas:"hd hd hd" "left center right";gap:16px;align-items:start}
+  header.top{grid-area:hd}
+  #center{grid-area:center;position:sticky;top:10px}
+  #tabs,.tabhint{display:none}
+  #colL,#colR{display:flex;flex-direction:column;gap:16px}
+  #colL{grid-area:left}#colR{grid-area:right}
+  #reactorWrap{width:min(100%,52vh,520px)}
+  #log{max-height:120px}
+  #wave{height:64px}
+  #mic{width:80px;height:80px}
+}
+@media(min-width:960px) and (max-height:820px){ #log{min-height:56px;max-height:90px} #reactorWrap{width:min(100%,46vh)} }
+@media(prefers-reduced-motion:reduce){ #reactor .g,.core,.scan::after,#reactorWrap::before{animation:none!important} }
+</style>
+</head>
+<body>
+
+<div class="scan" aria-hidden="true"></div>
+
+<!-- boot overlay -->
+<div id="boot">
+  <div id="bootLogo">L.O.K.I.</div>
+  <div id="bootLines" aria-live="polite"></div>
+  <div id="bootBar"><i></i></div>
+  <button id="bootBtn" type="button">TAP TO INITIALISE</button>
+  <div id="bootSub">A tap is needed so your browser allows LOKI to speak.</div>
+</div>
+
+<div id="app">
+  <header class="top">
+    <div><span class="dot"></span><b>L.O.K.I.</b> ONLINE</div>
+    <button id="installBtn" type="button">INSTALL</button>
+    <div id="netState">LINK ···</div>
+  </header>
+
+  <section id="center">
+    <div id="reactorWrap"><svg id="reactor" viewBox="0 0 500 500" role="img" aria-label="LOKI arc reactor"></svg></div>
+    <div id="dock">
+      <canvas id="wave" aria-hidden="true"></canvas>
+      <div id="micRow">
+        <button id="mic" type="button" aria-label="Tap to talk to LOKI">
+          <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>
+        </button>
+      </div>
+      <div id="micState">TAP THE MIC TO TALK</div>
+      <div id="log" aria-live="polite"></div>
+      <div id="chips">
+        <button type="button" data-cmd="what time is it">TIME</button>
+        <button type="button" data-cmd="what's the date">DATE</button>
+        <button type="button" data-cmd="markets">MARKETS</button>
+        <button type="button" data-cmd="read my tasks">TASKS</button>
+        <button type="button" data-cmd="open my channel">MY CHANNEL</button>
+        <button type="button" data-cmd="open youtube">YOUTUBE</button>
+        <button type="button" data-cmd="open zerodha">ZERODHA</button>
+        <button type="button" data-cmd="help">HELP</button>
+      </div>
+      <form id="cmdForm" autocomplete="off">
+        <input id="cmd" type="text" enterkeyhint="send" placeholder="Type a command… e.g. add task call mom" aria-label="Type a command" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button type="submit">SEND</button>
+      </form>
+    </div>
+  </section>
+
+  <nav id="tabs" aria-label="Panels">
+    <button type="button" data-tab="home" class="on">HOME</button>
+    <button type="button" data-tab="markets">MARKETS</button>
+    <button type="button" data-tab="youtube">YOUTUBE</button>
+    <button type="button" data-tab="tasks">TASKS</button>
+    <button type="button" data-tab="system">SYSTEM</button>
+  </nav>
+  <div class="tabhint">◂ SWIPE TO SWITCH PANELS ▸</div>
+
+  <div id="panels" style="display:contents">
+   <div id="colL">
+    <section class="panel active" data-tab="home">
+      <h2>TIME · IST <small>ASIA/KOLKATA</small></h2>
+      <div id="clock">--:--:--<span>IST</span></div>
+      <div id="date">—</div>
+      <div id="greet">Hello, Lokesh.</div>
+      <div id="session" class="sub"></div>
+    </section>
+
+    <section class="panel" data-tab="markets">
+      <h2>MARKETS <span id="mktBadge" class="badge sample">SAMPLE</span></h2>
+      <div id="mktBanner" class="s">Checking for live data…</div>
+      <div id="mktRows"></div>
+      <div class="note" id="mktMeta"></div>
+      <button id="mktRefresh" type="button">↻ REFRESH</button>
+      <div class="disc">Informational only — not investment advice. Quotes may be delayed. LOKI never places orders; you do that yourself in your broker app.</div>
+    </section>
+   </div>
+
+   <div id="colR">
+    <section class="panel" data-tab="youtube">
+      <h2>YOUTUBE <small>YOUR CHANNELS</small></h2>
+      <a class="lbtn" href="https://www.youtube.com/@lokiunexplained" target="_blank" rel="noopener"><div><b>@lokiunexplained</b><span>Devotional channel</span></div><i>▶</i></a>
+      <a class="lbtn" href="https://www.youtube.com/@Lokisoundlab" target="_blank" rel="noopener"><div><b>@Lokisoundlab</b><span>EDM &amp; love songs</span></div><i>▶</i></a>
+      <a class="lbtn" href="https://www.youtube.com" target="_blank" rel="noopener"><div><b>OPEN YOUTUBE</b><span>youtube.com</span></div><i>↗</i></a>
+      <a class="lbtn" href="https://kite.zerodha.com" target="_blank" rel="noopener"><div><b>ZERODHA KITE</b><span>Opens the official login page — you sign in yourself</span></div><i>↗</i></a>
+    </section>
+
+    <section class="panel" data-tab="tasks">
+      <h2>TASKS <small>SAVED ON THIS DEVICE</small></h2>
+      <form id="taskForm" autocomplete="off">
+        <input id="taskIn" type="text" placeholder="New task…" aria-label="New task" enterkeyhint="done">
+        <button type="submit" aria-label="Add task">＋</button>
+      </form>
+      <ul id="tasks"></ul>
+      <div class="note">Stored only in this browser (localStorage). Never put passwords or codes here.</div>
+    </section>
+
+    <section class="panel" data-tab="system">
+      <h2>SYSTEM <small>BATTERY · LINK · VOICE</small></h2>
+      <div class="meter"><div class="lab"><span>DEVICE BATTERY</span><span id="batTxt">n/a</span></div><div class="bar bat"><i id="batBar" style="width:0"></i></div></div>
+      <div class="sub" id="batNote"></div>
+      <h2 style="margin-top:16px">DECORATIVE METERS <span class="badge decor">DECOR · NOT REAL</span></h2>
+      <div id="meters"></div>
+      <div class="sw"><div>Voice<div class="sub" id="voiceName">—</div></div><button id="voiceTest" type="button">TEST</button></div>
+      <div class="sw"><div>“Hey Loki” wake word<div class="sub">Experimental — unreliable on phones. Tap-to-talk is the main way.</div></div><button id="wakeBtn" type="button">OFF</button></div>
+    </section>
+   </div>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+var $=function(s,r){return (r||document).querySelector(s)}, $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+var IS_MOBILE=/Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent);
+var NS='http://www.w3.org/2000/svg';
+
+/* ================= Arc reactor (SVG built in JS) ================= */
+(function buildReactor(){
+  var svg=$('#reactor'), C=250;
+  function el(n,a,p){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);(p||svg).appendChild(e);return e}
+  function g(cls){return el('g',{'class':'g '+cls})}
+  function pt(r,d){var a=(d-90)*Math.PI/180;return [C+r*Math.cos(a),C+r*Math.sin(a)]}
+  function arc(p,r,s,e,w,col,op){var a=pt(r,s),b=pt(r,e),large=(e-s)>180?1:0;
+    el('path',{d:'M'+a[0].toFixed(2)+' '+a[1].toFixed(2)+'A'+r+' '+r+' 0 '+large+' 1 '+b[0].toFixed(2)+' '+b[1].toFixed(2),fill:'none',stroke:col||'#19e3ff','stroke-width':w,'stroke-opacity':op==null?1:op,'stroke-linecap':'butt'},p)}
+  function ring(p,r,w,dash,op,col){var c=el('circle',{cx:C,cy:C,r:r,fill:'none',stroke:col||'#19e3ff','stroke-width':w,'stroke-opacity':op==null?1:op},p);if(dash)c.setAttribute('stroke-dasharray',dash);return c}
+  var defs=el('defs',{});
+  var rg=el('radialGradient',{id:'coreG'},defs);
+  [['0','#e8feff','1'],['.35','#7df3ff','.9'],['.75','#19e3ff','.35'],['1','#19e3ff','0']].forEach(function(s){el('stop',{offset:s[0],'stop-color':s[1],'stop-opacity':s[2]},rg)});
+  // outer tick ring (clockwise slow)
+  var a=g('cw1');
+  ring(a,243,1,null,.35);
+  var c1=2*Math.PI*232;
+  ring(a,232,6,'1.6 '+(c1/180-1.6).toFixed(3),.8);
+  ring(a,230,14,'3 '+(c1/12-3).toFixed(3),1);
+  // numeric-like segments
+  arc(a,216,10,80,2,'#19e3ff',.7);arc(a,216,100,170,2,'#19e3ff',.7);arc(a,216,190,260,2,'#19e3ff',.7);arc(a,216,280,350,2,'#19e3ff',.7);
+  // segmented arcs (ccw)
+  var b=g('ccw1');
+  arc(b,204,5,95,6,'#19e3ff',.9);arc(b,204,110,150,6,'#19e3ff',.45);arc(b,204,165,265,6,'#19e3ff',.9);arc(b,204,285,340,6,'#19e3ff',.45);
+  ring(b,194,1,'2 5',.7);
+  // fine dashed ring cw
+  var c=g('cw2');
+  ring(c,182,2,'10 6',.9);
+  ring(c,172,1,null,.5);
+  for(var i=0;i<4;i++){var q=pt(182,i*90),q2=pt(160,i*90);el('line',{x1:q[0],y1:q[1],x2:q2[0],y2:q2[1],stroke:'#7df3ff','stroke-width':3},c)}
+  // thick segments ccw
+  var d=g('ccw2');
+  for(var k=0;k<8;k++)arc(d,150,k*45+3,k*45+33,14,'#19e3ff',k%2?.55:.95);
+  ring(d,132,1,null,.6);
+  // inner triangles/hexagon cw fast
+  var e=g('cw3');
+  var hex=[];for(var h=0;h<6;h++){var p0=pt(112,h*60);hex.push(p0[0].toFixed(1)+','+p0[1].toFixed(1))}
+  el('polygon',{points:hex.join(' '),fill:'none',stroke:'#7df3ff','stroke-width':2,'stroke-opacity':.9},e);
+  for(var t=0;t<3;t++){var A=pt(104,t*120),B=pt(104,t*120+120);el('line',{x1:A[0],y1:A[1],x2:B[0],y2:B[1],stroke:'#19e3ff','stroke-width':1,'stroke-opacity':.7},e)}
+  for(var n=0;n<6;n++){var P=pt(112,n*60);el('circle',{cx:P[0],cy:P[1],r:3.5,fill:'#e8feff'},e)}
+  // inner scanner arc ccw fast
+  var f=g('ccw3');
+  arc(f,92,0,60,4,'#e8feff',.95);arc(f,92,180,240,4,'#e8feff',.95);ring(f,92,1,'1 7',.8);
+  // core
+  var core=el('g',{'class':'core'});
+  el('circle',{cx:C,cy:C,r:86,fill:'url(#coreG)','fill-opacity':.55},core);
+  el('circle',{cx:C,cy:C,r:78,fill:'rgba(2,12,20,.78)',stroke:'#19e3ff','stroke-width':1.5},core);
+  var tx=el('text',{id:'coreName',x:C,y:C+8},svg);tx.textContent='L.O.K.I.';
+  var st=el('text',{id:'coreState',x:C,y:C+34},svg);st.textContent='ONLINE';
+  // static crosshair tick marks around outside
+  for(var m=0;m<4;m++){var o1=pt(247,m*90),o2=pt(238,m*90);el('line',{x1:o1[0],y1:o1[1],x2:o2[0],y2:o2[1],stroke:'#e8feff','stroke-width':3},svg)}
+})();
+function setCoreState(t){var s=$('#coreState');if(s)s.textContent=t}
+
+/* ================= Clock / greeting (IST) ================= */
+var TZ='Asia/Kolkata';
+var fT=new Intl.DateTimeFormat('en-GB',{timeZone:TZ,hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
+var fD=new Intl.DateTimeFormat('en-GB',{timeZone:TZ,weekday:'long',day:'numeric',month:'long',year:'numeric'});
+var fP=new Intl.DateTimeFormat('en-GB',{timeZone:TZ,hour12:false,hour:'numeric',minute:'numeric',weekday:'short'});
+var fSpeakT=new Intl.DateTimeFormat('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit',hour12:true});
+function istParts(){var o={};fP.formatToParts(new Date()).forEach(function(p){o[p.type]=p.value});return {h:+o.hour%24,m:+o.minute,wd:o.weekday}}
+function greeting(){var h=istParts().h;var w=h<5?'Good night':h<12?'Good morning':h<17?'Good afternoon':h<21?'Good evening':'Good night';return w+', Lokesh.'}
+function sessionText(){var p=istParts(),mins=p.h*60+p.m,wk=!(p.wd==='Sat'||p.wd==='Sun');
+  var open=wk&&mins>=555&&mins<930;
+  return 'NSE cash session (9:15–15:30 IST, by the clock only; holidays not checked): '+(open?'likely OPEN':'likely CLOSED')}
+function tick(){
+  $('#clock').firstChild.nodeValue=fT.format(new Date());
+  $('#date').textContent=fD.format(new Date());
+  $('#greet').textContent=greeting();
+  $('#session').textContent=sessionText();
+}
+tick();setInterval(tick,1000);
+
+/* ================= Tabs + swipe ================= */
+var TABS=['home','markets','youtube','tasks','system'], curTab='home';
+function showTab(t,dir){
+  if(TABS.indexOf(t)<0)return;curTab=t;
+  $$('#tabs button').forEach(function(b){b.classList.toggle('on',b.dataset.tab===t)});
+  $$('.panel').forEach(function(p){
+    var on=p.dataset.tab===t;
+    if(on){p.style.setProperty('--sx',(dir<0?'-20px':'20px'));p.classList.add('active')}else p.classList.remove('active');
+  });
+}
+$('#tabs').addEventListener('click',function(e){var b=e.target.closest('button');if(b)showTab(b.dataset.tab,TABS.indexOf(b.dataset.tab)<TABS.indexOf(curTab)?-1:1)});
+var sx=0,sy=0,st=0;
+document.addEventListener('touchstart',function(e){if(e.target.closest('input,#chips,canvas,#log'))return;var t=e.touches[0];sx=t.clientX;sy=t.clientY;st=Date.now()},{passive:true});
+document.addEventListener('touchend',function(e){if(!st)return;var t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;var dt=Date.now()-st;st=0;
+  if(window.innerWidth>=960||Math.abs(dx)<60||Math.abs(dy)>Math.abs(dx)*.6||dt>700)return;
+  var i=TABS.indexOf(curTab)+(dx<0?1:-1);if(i>=0&&i<TABS.length)showTab(TABS[i],dx<0?1:-1)},{passive:true});
+
+/* ================= Log / reply ================= */
+var logEl=$('#log');
+function addLog(kind,text,link){
+  var d=document.createElement('div');d.className='l '+kind;d.textContent=text;
+  if(link){d.appendChild(document.createElement('br'));var a=document.createElement('a');a.className='lnk';a.href=link.url;a.target='_blank';a.rel='noopener';a.textContent=link.label;d.appendChild(a)}
+  logEl.appendChild(d);while(logEl.children.length>8)logEl.removeChild(logEl.firstChild);logEl.scrollTop=logEl.scrollHeight;
+}
+function setMicState(t){$('#micState').textContent=t}
+
+/* ================= Speech synthesis ================= */
+var voice=null,speaking=false;
+function pickVoice(){
+  if(!('speechSynthesis' in window))return;
+  var vs=speechSynthesis.getVoices();if(!vs.length)return;
+  var en=vs.filter(function(v){return /^en[-_]/i.test(v.lang)||/^en$/i.test(v.lang)});
+  var male=/male|david|daniel|alex|james|george|mark|guy|ryan|ravi|rishi|fred|arthur|oliver|thomas|aaron|\bgb\b.*male|en-in.*(male|hemant|prabhat)/i;
+  var female=/female|zira|samantha|susan|hazel|karen|moira|tessa|veena|heera|fiona|victoria|allison|ava|serena|kate|jenny|aria|sonia/i;
+  function sc(v){var s=0,n=v.name+' '+v.lang;
+    if(female.test(n)&&!/\bmale\b/i.test(n.replace(/female/ig,'')))s-=10;
+    if(male.test(n)&&!/female/i.test(n))s+=10;
+    if(/en[-_]GB/i.test(v.lang))s+=3; if(/en[-_]IN/i.test(v.lang))s+=2; if(/en[-_]US/i.test(v.lang))s+=1;
+    if(/google/i.test(v.name))s+=1; if(v.localService)s+=0; return s}
+  en.sort(function(a,b){return sc(b)-sc(a)});
+  voice=en[0]||null;
+  $('#voiceName').textContent=voice?(voice.name+' ('+voice.lang+')'):'Browser default voice';
+}
+if('speechSynthesis' in window){pickVoice();speechSynthesis.onvoiceschanged=pickVoice}else{$('#voiceName').textContent='Speech not supported here'}
+function speak(text,opts){
+  opts=opts||{};
+  addLog('loki',text,opts.link);
+  if(!('speechSynthesis' in window)||muted){return Promise.resolve()}
+  return new Promise(function(res){
+    try{
+      stopListening(true);speechSynthesis.cancel();
+      var u=new SpeechSynthesisUtterance(text);
+      if(voice){u.voice=voice;u.lang=voice.lang}else u.lang='en-GB';
+      u.pitch=.82;u.rate=1;u.volume=1;
+      var done=false;function fin(){if(done)return;done=true;speaking=false;document.body.classList.remove('speaking');setCoreState('ONLINE');res();afterSpeak()}
+      u.onstart=function(){speaking=true;document.body.classList.add('speaking');setCoreState('SPEAKING')};
+      u.onend=fin;u.onerror=fin;
+      setTimeout(function(){if(!done&&!speechSynthesis.speaking)fin()},Math.max(4000,text.length*120));
+      speechSynthesis.speak(u);
+    }catch(e){res()}
+  });
+}
+var muted=false;
+function afterSpeak(){if(wakeOn&&!listening)setTimeout(startWake,350)}
+
+/* ================= Waveform ================= */
+var wave=$('#wave'),wctx=wave.getContext('2d'),W=0,H=0,level=0,target=0,analyser=null,aData=null,micStream=null,audioCtx=null;
+function sizeWave(){var r=wave.getBoundingClientRect(),d=Math.min(window.devicePixelRatio||1,2);W=wave.width=Math.max(10,r.width*d);H=wave.height=Math.max(10,r.height*d)}
+window.addEventListener('resize',sizeWave);sizeWave();
+var t0=performance.now();
+function drawWave(now){
+  requestAnimationFrame(drawWave);
+  var t=(now-t0)/1000;
+  if(analyser){analyser.getByteTimeDomainData(aData);var s=0;for(var i=0;i<aData.length;i++){var v=(aData[i]-128)/128;s+=v*v}target=Math.min(1,Math.sqrt(s/aData.length)*5)}
+  else if(speaking){target=.45+.3*Math.sin(t*9)*Math.sin(t*3.1)}
+  else if(!listening){target=.05}
+  else target=Math.max(.12,target*.96);
+  level+=(target-level)*.2;
+  wctx.clearRect(0,0,W,H);
+  var mid=H/2;
+  wctx.lineWidth=Math.max(1,H/40);
+  for(var L=0;L<3;L++){
+    wctx.beginPath();
+    wctx.strokeStyle='rgba(25,227,255,'+(L===0?.95:L===1?.45:.25)+')';
+    for(var x=0;x<=W;x+=3){
+      var nx=x/W,env=Math.sin(nx*Math.PI);
+      var y=mid+Math.sin(nx*(10+L*5)+t*(2.2+L*1.1))*env*mid*(.12+level*.85)*(1-L*.25);
+      if(analyser&&L===0){var idx=Math.floor(nx*(aData.length-1));y=mid+((aData[idx]-128)/128)*mid*1.6*env}
+      x===0?wctx.moveTo(x,y):wctx.lineTo(x,y)
+    }
+    wctx.stroke();
+  }
+}
+requestAnimationFrame(drawWave);
+function bump(v){target=Math.max(target,v||.7)}
+async function startMeter(){
+  if(IS_MOBILE||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)return; // phones: waveform follows speech events instead (mic sharing breaks recognition on Android)
+  try{
+    micStream=await navigator.mediaDevices.getUserMedia({audio:true});
+    audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    var src=audioCtx.createMediaStreamSource(micStream);analyser=audioCtx.createAnalyser();analyser.fftSize=512;aData=new Uint8Array(analyser.fftSize);src.connect(analyser);
+  }catch(e){analyser=null}
+}
+function stopMeter(){analyser=null;if(micStream){micStream.getTracks().forEach(function(t){t.stop()});micStream=null}if(audioCtx){try{audioCtx.close()}catch(e){}audioCtx=null}}
+
+/* ================= Speech recognition ================= */
+var SR=window.SpeechRecognition||window.webkitSpeechRecognition,rec=null,listening=false,mode=null,wakeOn=false,wakeFails=0;
+function stopListening(silent){
+  if(rec){try{rec.onend=null;rec.abort()}catch(e){}rec=null}
+  listening=false;mode=null;stopMeter();document.body.classList.remove('listening');
+  if(!speaking)setCoreState('ONLINE');
+  if(!silent)setMicState(wakeOn?'LISTENING FOR “HEY LOKI” …':'TAP THE MIC TO TALK');
+}
+function startTap(){
+  if(!SR){var m='Voice input is not supported in this browser, sir. Chrome on Android works best. You can type commands instead.';addLog('loki',m);setMicState('VOICE NOT SUPPORTED — TYPE BELOW');return}
+  stopListening(true);try{speechSynthesis.cancel()}catch(e){}
+  rec=new SR();rec.lang='en-IN';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
+  var got=false,heard='';mode='tap';
+  rec.onstart=function(){listening=true;document.body.classList.add('listening');setCoreState('LISTENING');setMicState('LISTENING… SPEAK NOW');startMeter()};
+  rec.onspeechstart=function(){bump(.8)};
+  rec.onresult=function(e){bump(.9);var txt='';for(var i=e.resultIndex;i<e.results.length;i++){txt+=e.results[i][0].transcript;if(e.results[i].isFinal)got=true}heard=txt;setMicState('“'+txt+'”');if(got){var h=txt;stopListening(true);setMicState('PROCESSING…');handle(h)}};
+  rec.onerror=function(e){listening=false;var m=voiceErr(e.error);if(m){addLog('loki',m);setMicState(m.toUpperCase().slice(0,60))}};
+  rec.onend=function(){var wasGot=got;stopListening(true);if(!wasGot){if(heard)handle(heard);else setMicState('DIDN’T CATCH THAT — TAP TO RETRY')}if(!speaking&&wakeOn)setTimeout(startWake,400)};
+  try{rec.start()}catch(e){addLog('loki','The microphone could not start, sir. Please tap again.')}
+}
+function voiceErr(code){
+  if(code==='not-allowed'||code==='service-not-allowed'){wakeOn=false;updWake();return 'Microphone permission is blocked, sir. Allow the mic for this site in your browser settings, then tap again.'}
+  if(code==='no-speech')return 'I did not hear anything, sir. Tap the mic and try again.';
+  if(code==='network')return 'Speech recognition needs an internet connection, sir. You can still type commands.';
+  if(code==='audio-capture')return 'I cannot find a microphone, sir.';
+  if(code==='aborted')return '';
+  return 'Voice recognition error: '+code+'. You can type commands instead.';
+}
+var WAKE=/\b(?:hey|hi|hello|okay|ok|a)\s+(?:loki|lokey|lucky|loky|low\s?key|loci|locke)\b[\s,.:!]*(.*)$/i;
+function startWake(){
+  if(!SR||!wakeOn||listening||speaking)return;
+  try{
+    rec=new SR();rec.lang='en-IN';rec.continuous=true;rec.interimResults=false;mode='wake';
+    rec.onstart=function(){setMicState('LISTENING FOR “HEY LOKI” …');wakeFails=0};
+    rec.onresult=function(e){for(var i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;var tx=e.results[i][0].transcript.trim(),m=tx.match(WAKE);if(m){bump(.9);try{rec.onend=null;rec.abort()}catch(x){}rec=null;mode=null;var rest=m[1].trim();if(rest){handle(rest)}else{speak('Yes, sir?').then(function(){startTap()})}return}}};
+    rec.onerror=function(e){var msg=voiceErr(e.error);if(e.error==='not-allowed'||e.error==='service-not-allowed'){addLog('loki',msg);return}if(e.error==='network'||e.error==='audio-capture'){wakeFails++}};
+    rec.onend=function(){rec=null;if(wakeOn&&!listening&&!speaking){if(wakeFails>4){wakeOn=false;updWake();setMicState('WAKE WORD STOPPED — TAP THE MIC');return}setTimeout(startWake,600)}};
+    rec.start();
+  }catch(e){wakeFails++}
+}
+function updWake(){var b=$('#wakeBtn');b.textContent=wakeOn?'ON':'OFF';b.classList.toggle('on',wakeOn);if(!wakeOn&&mode==='wake')stopListening()}
+$('#wakeBtn').addEventListener('click',function(){
+  if(!SR){addLog('loki','Wake word needs speech recognition, which this browser does not support, sir.');return}
+  wakeOn=!wakeOn;updWake();
+  if(wakeOn){addLog('loki','Wake word is on, sir. Say “Hey Loki”. If it is unreliable, just tap the mic.');startWake()}else{stopListening();addLog('loki','Wake word is off.')}
+});
+$('#mic').addEventListener('click',function(){
+  if(listening&&mode==='tap'){stopListening();return}
+  startTap();
+});
+
+/* ================= Tasks (localStorage) ================= */
+var KEY='loki.tasks.v1',tasks=[];
+function loadTasks(){try{tasks=JSON.parse(localStorage.getItem(KEY)||'[]');if(!Array.isArray(tasks))tasks=[]}catch(e){tasks=[]}}
+function saveTasks(){try{localStorage.setItem(KEY,JSON.stringify(tasks))}catch(e){}}
+function renderTasks(){
+  var ul=$('#tasks');ul.textContent='';
+  if(!tasks.length){var li=document.createElement('li');li.className='empty';li.textContent='No tasks yet. Say “add task …” or type one above.';ul.appendChild(li);return}
+  tasks.forEach(function(t,i){
+    var li=document.createElement('li');if(t.done)li.className='done';
+    var b1=document.createElement('button');b1.className='t';b1.type='button';b1.textContent=t.done?'✓':'○';b1.setAttribute('aria-label','Toggle done');b1.onclick=function(){t.done=!t.done;saveTasks();renderTasks()};
+    var sp=document.createElement('span');sp.textContent=t.text;
+    var b2=document.createElement('button');b2.type='button';b2.textContent='✕';b2.setAttribute('aria-label','Delete task');b2.onclick=function(){tasks.splice(i,1);saveTasks();renderTasks()};
+    li.appendChild(b1);li.appendChild(sp);li.appendChild(b2);ul.appendChild(li);
+  });
+}
+function addTask(text){text=(text||'').trim();if(!text)return false;tasks.push({text:text.slice(0,200),done:false,ts:Date.now()});saveTasks();renderTasks();return true}
+loadTasks();renderTasks();
+$('#taskForm').addEventListener('submit',function(e){e.preventDefault();var i=$('#taskIn');if(addTask(i.value))i.value=''});
+
+/* ================= Markets ================= */
+var INDICES=[{n:'NIFTY 50',s:'^NSEI'},{n:'SENSEX',s:'^BSESN'},{n:'BANKNIFTY',s:'^NSEBANK'}];
+var SAMPLE={'^NSEI':[25600,25880],'^BSESN':[83300,84300],'^NSEBANK':[63000,63500]};
+var mkt={live:false,cached:false,data:null,time:null,source:''};
+var fmt=new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+function yUrl(sym){return 'https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(sym)+'?interval=1d&range=1d'}
+var METHODS=[
+  {name:'Yahoo Finance (direct)',f:function(u){return u}},
+  {name:'Yahoo Finance via corsproxy.io',f:function(u){return 'https://corsproxy.io/?url='+encodeURIComponent(u)}},
+  {name:'Yahoo Finance via allorigins',f:function(u){return 'https://api.allorigins.win/raw?url='+encodeURIComponent(u)}}
+];
+function fetchJSON(url,ms){var c=new AbortController(),t=setTimeout(function(){c.abort()},ms||8000);
+  return fetch(url,{signal:c.signal,cache:'no-store'}).then(function(r){clearTimeout(t);if(!r.ok)throw new Error('http '+r.status);return r.json()}).catch(function(e){clearTimeout(t);throw e})}
+function parseQuote(j){var m=j.chart.result[0].meta;var p=m.regularMarketPrice,pc=(m.previousClose!=null?m.previousClose:m.chartPreviousClose);if(typeof p!=='number'||typeof pc!=='number')throw new Error('bad');return {price:p,prev:pc,time:m.regularMarketTime?m.regularMarketTime*1000:null}}
+async function getLive(){
+  if(!navigator.onLine)throw new Error('offline');
+  for(var mi=0;mi<METHODS.length;mi++){
+    if(METHODS[mi].fails>=2)continue; // stop retrying routes that keep failing (avoids console/network spam)
+    try{
+      var res=await Promise.all(INDICES.map(function(ix){return fetchJSON(METHODS[mi].f(yUrl(ix.s))).then(parseQuote)}));
+      METHODS[mi].fails=0;return {data:res,source:METHODS[mi].name};
+    }catch(e){METHODS[mi].fails=(METHODS[mi].fails||0)+1}
+  }
+  throw new Error('all failed');
+}
+function istStamp(ms){return new Intl.DateTimeFormat('en-GB',{timeZone:TZ,day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(ms))+' IST'}
+function renderMarkets(){
+  var rows=$('#mktRows');rows.textContent='';
+  var bd=$('#mktBadge'),bn=$('#mktBanner'),meta=$('#mktMeta');
+  INDICES.forEach(function(ix,i){
+    var price,prev,isSample=!mkt.data;
+    if(mkt.data){price=mkt.data[i].price;prev=mkt.data[i].prev}else{price=SAMPLE[ix.s][0];prev=SAMPLE[ix.s][1]}
+    var ch=price-prev,pc=ch/prev*100,cls=ch>0?'up':ch<0?'down':'flat';
+    var r=document.createElement('div');r.className='mrow'+(isSample?' sampleval':'');
+    var n=document.createElement('div');n.className='mname';n.textContent=ix.n;
+    var v=document.createElement('div');v.className='mval';v.textContent=fmt.format(price);
+    var c=document.createElement('div');c.className='mchg '+cls;
+    var a=document.createElement('span');a.textContent=(ch>0?'▲ ':ch<0?'▼ ':'')+(ch>0?'+':'')+fmt.format(ch)+(isSample?'  · SAMPLE':'');
+    var b=document.createElement('span');b.textContent=(pc>0?'+':'')+pc.toFixed(2)+'%';
+    c.appendChild(a);c.appendChild(b);r.appendChild(n);r.appendChild(v);r.appendChild(c);rows.appendChild(r);
+  });
+  if(mkt.live){bd.textContent='LIVE';bd.className='badge live';bn.className='';bn.textContent='Live quotes (may be delayed).';meta.textContent='Source: '+mkt.source+(mkt.time?' · exchange time '+istStamp(mkt.time):'')}
+  else if(mkt.cached){bd.textContent='LAST LIVE';bd.className='badge cached';bn.className='s';bn.textContent='Could not refresh. Showing the last live quotes saved on this device — NOT current.';meta.textContent='Saved '+istStamp(mkt.time)}
+  else{bd.textContent='SAMPLE';bd.className='badge sample';bn.className='s';bn.textContent='Live data unavailable (browser blocked the free feed or you are offline). These are SAMPLE values for layout only — NOT real prices.';meta.textContent=''}
+}
+var mktBusy=false;
+async function refreshMarkets(){
+  if(mktBusy)return;mktBusy=true;$('#mktRefresh').textContent='… LOADING';
+  try{
+    var r=await getLive();
+    mkt={live:true,cached:false,data:r.data,time:Math.max.apply(null,r.data.map(function(d){return d.time||0}))||Date.now(),source:r.source};
+    try{localStorage.setItem('loki.lastQuotes',JSON.stringify({data:r.data,time:mkt.time,source:r.source}))}catch(e){}
+  }catch(e){
+    var c=null;try{c=JSON.parse(localStorage.getItem('loki.lastQuotes')||'null')}catch(x){}
+    if(c&&c.data&&c.data.length===3)mkt={live:false,cached:true,data:c.data,time:c.time,source:c.source};
+    else mkt={live:false,cached:false,data:null,time:null,source:''};
+  }
+  mktBusy=false;$('#mktRefresh').textContent='↻ REFRESH';renderMarkets();
+}
+$('#mktRefresh').addEventListener('click',function(){METHODS.forEach(function(m){m.fails=0});refreshMarkets()});
+renderMarkets();refreshMarkets();setInterval(function(){if(!document.hidden)refreshMarkets()},60000);
+function marketsSpeech(){
+  if(!mkt.data)return 'Live market data is not available right now, sir. The numbers on screen are labelled samples and are not real. For information only, not advice.';
+  var parts=INDICES.map(function(ix,i){var d=mkt.data[i],pc=(d.price-d.prev)/d.prev*100;return ix.n.replace('NIFTY 50','Nifty fifty').replace('BANKNIFTY','Bank Nifty')+' at '+Math.round(d.price).toLocaleString('en-IN')+', '+(pc>=0?'up ':'down ')+Math.abs(pc).toFixed(2)+' percent'});
+  return (mkt.live?'':'Note: this is the last saved quote, not current. ')+parts.join('. ')+'. For information only, not advice.';
+}
+
+/* ================= Battery + decor meters + net ================= */
+(function(){
+  function setBat(b){var p=Math.round(b.level*100);$('#batTxt').textContent=p+'%'+(b.charging?' ⚡ charging':'');$('#batBar').style.width=p+'%';$('#batNote').textContent='Real value from your device’s Battery API.'}
+  if(navigator.getBattery){navigator.getBattery().then(function(b){setBat(b);b.addEventListener('levelchange',function(){setBat(b)});b.addEventListener('chargingchange',function(){setBat(b)})}).catch(function(){$('#batNote').textContent='Battery API blocked.'})}
+  else{$('#batNote').textContent='Battery API is not available in this browser (e.g. Safari/Firefox).'}
+  var names=['NEURAL SYNC','CORE FLUX','SHIELD GRID','LINK STRENGTH','ARC OUTPUT'],box=$('#meters');
+  names.forEach(function(n){var d=document.createElement('div');d.className='meter';d.innerHTML='<div class="lab"><span></span><span class="v">0%</span></div><div class="bar"><i></i></div>';d.querySelector('span').textContent=n+' (decor)';box.appendChild(d)});
+  function jig(){$$('#meters .meter').forEach(function(m){var v=Math.round(35+Math.random()*60);m.querySelector('i').style.width=v+'%';m.querySelector('.v').textContent=v+'%'})}
+  jig();setInterval(function(){if(!document.hidden)jig()},2500);
+  function net(){$('#netState').textContent=navigator.onLine?'LINK · ONLINE':'LINK · OFFLINE'}
+  net();window.addEventListener('online',function(){net();refreshMarkets()});window.addEventListener('offline',net);
+})();
+
+/* ================= Commands ================= */
+var pendingSearch=null;
+function openUrl(url,label,say){
+  var w=null;try{w=window.open(url,'_blank')}catch(e){}
+  if(w){try{w.opener=null}catch(e){}}
+  return speak(say||('Opening '+label+', sir.'),{link:{url:url,label:'TAP TO OPEN '+label.toUpperCase()}});
+}
+function googleUrl(q){return 'https://www.google.com/search?q='+encodeURIComponent(q)}
+var CH_MAIN='https://www.youtube.com/@lokiunexplained',CH_LAB='https://www.youtube.com/@Lokisoundlab';
+function handle(raw){
+  var t=(raw||'').trim();if(!t)return;
+  addLog('you',t);
+  var l=t.toLowerCase().replace(/[.!?]+$/,'').trim();
+  var m;
+  l=l.replace(/^(?:hey|hi|ok|okay)\s+(?:loki|lucky|lokey)[\s,]*/,'');
+  var t2=t.replace(/^(?:hey|hi|ok|okay)\s+(?:loki|lucky|lokey)[\s,]*/i,'');
+  if(!l){speak('Yes, sir?');return}
+  if(pendingSearch&&/^(yes|yeah|yep|yup|sure|please|ok|okay|search|go ahead|do it|search it)\b/.test(l)){var q=pendingSearch;pendingSearch=null;openUrl(googleUrl(q),'Google search','Searching Google, sir.');return}
+  pendingSearch=null;
+  if((m=t2.match(/^(?:please\s+)?(?:add|create|new|make)\s+(?:a\s+|an\s+)?(?:new\s+)?task(?:\s*(?:to|called|named|for|:|-))?\s+(.+)$/i))){
+    if(addTask(m[1])){showTab('tasks',1);speak('Task added, sir: '+m[1].trim()+'.')}else speak('What should the task say, sir?');return}
+  if(/^(?:please\s+)?(?:add|create|new)\s+(?:a\s+)?task$/.test(l)){showTab('tasks',1);speak('What should the task say, sir? Say, add task, followed by the task.');return}
+  if(/\b(read|show|list|tell)\b.*\btasks?\b|\bwhat(?:'s| is| are)?\b.*\b(?:my )?tasks?\b|^(?:my )?tasks?$|\bto[- ]?do\b/.test(l)){
+    showTab('tasks',1);var open=tasks.filter(function(x){return !x.done});
+    if(!tasks.length)speak('You have no tasks, sir.');
+    else if(!open.length)speak('All '+tasks.length+' of your tasks are done, sir.');
+    else speak('You have '+open.length+' open task'+(open.length>1?'s':'')+', sir. '+open.map(function(x,i){return (i+1)+', '+x.text}).join('. ')+'.');
+    return}
+  if(/\b(sound ?lab|loki ?sound)\b/.test(l)&&/\b(open|go|launch|show|play)\b|^sound/.test(l)){openUrl(CH_LAB,'Loki Sound Lab','Opening your Sound Lab channel, sir.');return}
+  if(/\b(my|loki ?unexplained)\b.*\bchannel\b|\bchannel\b|lokiunexplained/.test(l)){openUrl(CH_MAIN,'your channel','Opening your channel, sir.');return}
+  if(/\b(zerodha|kite)\b/.test(l)){openUrl('https://kite.zerodha.com','Zerodha Kite','Opening Zerodha Kite, sir. You will need to sign in yourself.');return}
+  if(/\byoutube\b/.test(l)&&/\b(open|go|launch|show|start)\b|^youtube$/.test(l)){openUrl('https://www.youtube.com','YouTube');return}
+  if(/\b(markets?|nifty|sensex|bank ?nifty|stocks?|share market)\b/.test(l)){showTab('markets',1);speak(marketsSpeech());return}
+  if(/\bwhat day\b|\bdate\b|\btoday\b|\bwhich day\b/.test(l)){speak('Today is '+fD.format(new Date())+', sir.');showTab('home',-1);return}
+  if(/\btime\b|\bclock\b/.test(l)){speak('It is '+fSpeakT.format(new Date()).replace('AM','A M').replace('PM','P M')+' in India, sir.');showTab('home',-1);return}
+  if(/^(hello|hi|hey|namaste|hola|yo|good (?:morning|afternoon|evening|night))\b|how are you/.test(l)){speak(greeting().replace(',',' ')+' LOKI is online and at your service.');return}
+  if(/\b(thank|thanks)\b/.test(l)){speak('Always a pleasure, sir.');return}
+  if(/\b(help|what can you do|commands?)\b/.test(l)){speak('I can tell the time and date, open YouTube, your channel or Zerodha, add and read your tasks, and read the markets. Try: add task call mom.');return}
+  if((m=t2.match(/^(?:search|google|look up|search for|search google for)\s+(.+)$/i))){openUrl(googleUrl(m[1]),'Google search','Searching Google for '+m[1]+', sir.');return}
+  pendingSearch=t2;
+  speak('I do not have a command for that yet, sir. Shall I search Google for “'+t2+'”? Say yes, or tap the button.',{link:{url:googleUrl(t2),label:'SEARCH GOOGLE'}});
+}
+$('#cmdForm').addEventListener('submit',function(e){e.preventDefault();var i=$('#cmd'),v=i.value;i.value='';handle(v)});
+$('#chips').addEventListener('click',function(e){var b=e.target.closest('button');if(b)handle(b.dataset.cmd)});
+$('#voiceTest').addEventListener('click',function(){speak('LOKI voice check. All systems operational, sir.')});
+document.addEventListener('keydown',function(e){if(e.code==='Space'&&!/INPUT|TEXTAREA|BUTTON/.test(document.activeElement.tagName)){e.preventDefault();$('#mic').click()}});
+
+/* ================= Boot ================= */
+var BOOT=['> POWER CORE ........ OK','> ARC REACTOR ........ STABLE','> HUD RENDER ......... OK','> VOICE INTERFACE .... READY','> TASK MEMORY ........ LOADED','> MARKET FEED ........ LINKING','> ALL SYSTEMS ........ NOMINAL'];
+var booted=false;
+$('#bootBtn').addEventListener('click',function(){
+  if(booted)return;booted=true;
+  $('#bootBtn').style.display='none';$('#bootSub').style.display='none';$('#bootBar').style.display='block';
+  var lines=$('#bootLines');
+  requestAnimationFrame(function(){$('#bootBar i').style.width='100%'});
+  BOOT.forEach(function(s,i){setTimeout(function(){var d=document.createElement('div');d.textContent=s;lines.appendChild(d)},i*330)});
+  // speak right inside the tap handler so mobile browsers allow it
+  var greet='LOKI online. All systems operational, sir.';
+  try{if('speechSynthesis' in window){var u=new SpeechSynthesisUtterance(greet);if(voice){u.voice=voice;u.lang=voice.lang}else u.lang='en-GB';u.pitch=.82;u.rate=1;u.onstart=function(){speaking=true;document.body.classList.add('speaking');setCoreState('SPEAKING')};u.onend=u.onerror=function(){speaking=false;document.body.classList.remove('speaking');setCoreState('ONLINE')};speechSynthesis.cancel();speechSynthesis.speak(u)}}catch(e){}
+  setTimeout(function(){
+    $('#boot').classList.add('hide');document.body.classList.add('booted');
+    addLog('loki',greet);setMicState('TAP THE MIC TO TALK');
+    setTimeout(function(){$('#boot').style.display='none'},1000);
+  },2700);
+});
+if(/[?&]skipboot\b/.test(location.search)){document.body.classList.add('booted');$('#boot').style.display='none'}
+
+/* ================= PWA ================= */
+var deferred=null;
+window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferred=e;$('#installBtn').style.display='inline-block'});
+$('#installBtn').addEventListener('click',function(){if(!deferred)return;deferred.prompt();deferred.userChoice.finally(function(){deferred=null;$('#installBtn').style.display='none'})});
+window.addEventListener('appinstalled',function(){$('#installBtn').style.display='none'});
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})}
+})();
+</script>
+</body>
+</html>
